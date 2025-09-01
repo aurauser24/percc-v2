@@ -1,0 +1,657 @@
+local Rayfield = loadstring(game:HttpGet('https://sirius.menu/rayfield'))()
+
+-- Services
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInput = game:GetService("UserInputService")
+
+-- Fly Variables
+local flyEnabled = false
+local flySpeed = 50
+local flyKeybind = "F"
+local bodyVelocity
+local bodyGyro
+local flightConnection
+
+-- Noclip Variables
+local noclipActive = false
+local noclipKeybind = "N"
+local noclipConnection
+
+-- Walkspeed Variables
+local walkspeedEnabled = false
+local walkspeedKeybind = "G"
+local walkspeedValue = 16
+local walkspeedConnection
+
+-- Available keys for dropdown
+local availableKeys = {
+    "Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P",
+    "A", "S", "D", "F", "G", "H", "J", "K", "L",
+    "Z", "X", "C", "V", "B", "N", "M",
+    "LeftControl", "LeftShift", "Space", "CapsLock",
+    "One", "Two", "Three", "Four", "Five",
+    "Six", "Seven", "Eight", "Nine", "Zero"
+}
+
+-- Fly Functions
+local function enableFly()
+    if flyEnabled then return end
+    flyEnabled = true
+    
+    local player = Players.LocalPlayer
+    local character = player.Character or player.CharacterAdded:Wait()
+    local hrp = character:WaitForChild("HumanoidRootPart")
+    
+    -- Create physics objects for flight
+    bodyVelocity = Instance.new("BodyVelocity")
+    bodyVelocity.MaxForce = Vector3.new(1e5, 1e5, 1e5)
+    bodyVelocity.P = 1250
+    bodyVelocity.Velocity = Vector3.zero
+    bodyVelocity.Parent = hrp
+
+    bodyGyro = Instance.new("BodyGyro")
+    bodyGyro.MaxTorque = Vector3.new(1e5, 1e5, 1e5)
+    bodyGyro.P = 3000
+    bodyGyro.CFrame = hrp.CFrame
+    bodyGyro.Parent = hrp
+
+    -- Flight movement
+    flightConnection = RunService.RenderStepped:Connect(function()
+        if not flyEnabled then return end
+        
+        local camCF = workspace.CurrentCamera.CFrame
+        local dir = Vector3.zero
+
+        if UserInput:IsKeyDown(Enum.KeyCode.W) then dir += camCF.LookVector end
+        if UserInput:IsKeyDown(Enum.KeyCode.S) then dir -= camCF.LookVector end
+        if UserInput:IsKeyDown(Enum.KeyCode.A) then dir -= camCF.RightVector end
+        if UserInput:IsKeyDown(Enum.KeyCode.D) then dir += camCF.RightVector end
+        if UserInput:IsKeyDown(Enum.KeyCode.Space) then dir += Vector3.new(0, 1, 0) end
+        if UserInput:IsKeyDown(Enum.KeyCode.LeftShift) then dir -= Vector3.new(0, 1, 0) end
+
+        if dir.Magnitude > 0 then
+            bodyVelocity.Velocity = dir.Unit * flySpeed
+        else
+            bodyVelocity.Velocity = Vector3.zero
+        end
+
+        bodyGyro.CFrame = CFrame.new(hrp.Position, hrp.Position + camCF.LookVector)
+    end)
+end
+
+local function disableFly()
+    if not flyEnabled then return end
+    flyEnabled = false
+
+    if flightConnection then
+        flightConnection:Disconnect()
+    end
+    if bodyVelocity then
+        bodyVelocity:Destroy()
+    end
+    if bodyGyro then
+        bodyGyro:Destroy()
+    end
+end
+
+-- Noclip Functions
+local function enableNoclip()
+    if noclipActive then return end
+    noclipActive = true
+    
+    noclipConnection = RunService.Stepped:Connect(function()
+        local player = Players.LocalPlayer
+        local character = player.Character
+        if character then
+            for _, part in pairs(character:GetDescendants()) do
+                if part:IsA("BasePart") then
+                    part.CanCollide = false
+                end
+            end
+        end
+    end)
+end
+
+local function disableNoclip()
+    if not noclipActive then return end
+    noclipActive = false
+    
+    if noclipConnection then
+        noclipConnection:Disconnect()
+    end
+    
+    local player = Players.LocalPlayer
+    local character = player.Character
+    if character then
+        for _, part in pairs(character:GetDescendants()) do
+            if part:IsA("BasePart") then
+                part.CanCollide = true
+            end
+        end
+    end
+end
+
+-- Walkspeed Functions
+local function enableWalkspeed()
+    if walkspeedEnabled then return end
+    walkspeedEnabled = true
+    
+    local player = Players.LocalPlayer
+    
+    -- Apply walkspeed immediately
+    if player.Character then
+        local humanoid = player.Character:FindFirstChildOfClass("Humanoid")
+        if humanoid then
+            humanoid.WalkSpeed = walkspeedValue
+        end
+    end
+    
+    -- Continuous application
+    walkspeedConnection = RunService.Heartbeat:Connect(function()
+        if player.Character then
+            local humanoid = player.Character:FindFirstChildOfClass("Humanoid")
+            if humanoid and humanoid.WalkSpeed ~= walkspeedValue then
+                humanoid.WalkSpeed = walkspeedValue
+            end
+        end
+    end)
+    
+    -- Apply when character respawns
+    player.CharacterAdded:Connect(function(character)
+        character:WaitForChild("Humanoid")
+        local humanoid = character:FindFirstChildOfClass("Humanoid")
+        if humanoid then
+            humanoid.WalkSpeed = walkspeedValue
+        end
+    end)
+end
+
+local function disableWalkspeed()
+    if not walkspeedEnabled then return end
+    walkspeedEnabled = false
+    
+    if walkspeedConnection then
+        walkspeedConnection:Disconnect()
+    end
+    
+    -- Reset to default walkspeed
+    local player = Players.LocalPlayer
+    if player.Character then
+        local humanoid = player.Character:FindFirstChildOfClass("Humanoid")
+        if humanoid then
+            humanoid.WalkSpeed = 16
+        end
+    end
+end
+
+-- Keybind handling
+local flyKeybindConnection
+local noclipKeybindConnection
+local walkspeedKeybindConnection
+
+local function setupKeybinds()
+    -- Remove old connections
+    if flyKeybindConnection then
+        flyKeybindConnection:Disconnect()
+    end
+    if noclipKeybindConnection then
+        noclipKeybindConnection:Disconnect()
+    end
+    if walkspeedKeybindConnection then
+        walkspeedKeybindConnection:Disconnect()
+    end
+    
+    -- Setup fly keybind
+    flyKeybindConnection = UserInput.InputBegan:Connect(function(input, processed)
+        if processed then return end
+        if input.KeyCode == Enum.KeyCode[flyKeybind] then
+            if flyEnabled then
+                disableFly()
+            else
+                enableFly()
+            end
+        end
+    end)
+    
+    -- Setup noclip keybind
+    noclipKeybindConnection = UserInput.InputBegan:Connect(function(input, processed)
+        if processed then return end
+        if input.KeyCode == Enum.KeyCode[noclipKeybind] then
+            if noclipActive then
+                disableNoclip()
+            else
+                enableNoclip()
+            end
+        end
+    end)
+    
+    -- Setup walkspeed keybind
+    walkspeedKeybindConnection = UserInput.InputBegan:Connect(function(input, processed)
+        if processed then return end
+        if input.KeyCode == Enum.KeyCode[walkspeedKeybind] then
+            if walkspeedEnabled then
+                disableWalkspeed()
+            else
+                enableWalkspeed()
+            end
+        end
+    end)
+end
+
+-- Character handling
+Players.LocalPlayer.CharacterAdded:Connect(function(character)
+    if flyEnabled then
+        disableFly()
+        enableFly()
+    end
+    if noclipActive then
+        disableNoclip()
+        enableNoclip()
+    end
+    if walkspeedEnabled then
+        enableWalkspeed()
+    end
+end)
+
+local Window = Rayfield:CreateWindow({
+   Name = "perc (for arsenal)",
+   Icon = 0,
+   LoadingTitle = "perc loading",
+   LoadingSubtitle = "by rxme",
+   ShowText = "percc",
+   Theme = "Dark Blue",
+   ToggleUIKeybind = "z",
+   DisableRayfieldPrompts = false,
+   DisableBuildWarnings = false,
+   ConfigurationSaving = {
+      Enabled = true,
+      FolderName = nil,
+      FileName = "Big Hub"
+   },
+   Discord = {
+      Enabled = true,
+      Invite = "https://discord.gg/PerRmWPfPj",
+      RememberJoins = true
+   },
+   KeySystem = true,
+   KeySettings = {
+      Title = "join discord for key <3",
+      Subtitle = "https://discord.gg/PerRmWPfPj",
+      Note = "this only works on arsenal",
+      FileName = "Key",
+      SaveKey = false,
+      GrabKeyFromSite = false,
+      Key = {"the cumloading mammoth strikes again"}
+   }
+})
+
+local Tab = Window:CreateTab("main", 4483362458)
+
+Rayfield:Notify({
+   Title = "hi twin",
+   Content = "start digging in yo but twin",
+   Duration = 6.5,
+   Image = 4483362458,
+})
+
+-- Store ESP objects and connections
+local espObjects = {}
+local espConnections = {}
+
+local Toggle = Tab:CreateToggle({
+   Name = "ESP",
+   CurrentValue = false,
+   Flag = "ESPToggle",
+   Callback = function(Value)
+        if Value then
+            -- ESP Enabled
+            local Players = game:GetService("Players")
+            local RunService = game:GetService("RunService")
+            local LocalPlayer = Players.LocalPlayer
+            local Camera = workspace.CurrentCamera
+
+            -- Settings
+            local settings = {
+                esp = true,
+                teamCheck = true
+            }
+
+            -- Create drawing objects for a player
+            local function createPlayerESP(player)
+                if espObjects[player] then return end
+
+                espObjects[player] = {
+                    box = Drawing.new("Square"),
+                    health = Drawing.new("Line")
+                }
+                
+                espObjects[player].box.Thickness = 2
+                espObjects[player].box.Filled = false
+                espObjects[player].health.Thickness = 3
+            end
+
+            -- Remove drawings
+            local function removePlayerAssets(player)
+                if espObjects[player] then
+                    espObjects[player].box:Remove()
+                    espObjects[player].health:Remove()
+                    espObjects[player] = nil
+                end
+            end
+
+            -- Setup for existing and future players
+            for _, p in ipairs(Players:GetPlayers()) do
+                if p ~= LocalPlayer then
+                    createPlayerESP(p)
+                end
+            end
+            
+            local playerAddedConn = Players.PlayerAdded:Connect(createPlayerESP)
+            local playerRemovingConn = Players.PlayerRemoving:Connect(removePlayerAssets)
+            
+            table.insert(espConnections, playerAddedConn)
+            table.insert(espConnections, playerRemovingConn)
+
+            -- Main Render Loop
+            local renderConn = RunService.RenderStepped:Connect(function()
+                for player, esp in pairs(espObjects) do
+                    local char = player.Character
+                    if player ~= LocalPlayer and char and char:FindFirstChild("HumanoidRootPart") and char:FindFirstChild("Head") and char:FindFirstChild("Humanoid") then
+                        if not settings.teamCheck or player.Team ~= LocalPlayer.Team then
+                            local headPos, onScreenHead = Camera:WorldToViewportPoint(char.Head.Position)
+                            local hrpPos, onScreenHRP = Camera:WorldToViewportPoint(char.HumanoidRootPart.Position)
+
+                            if onScreenHead or onScreenHRP then
+                                local height = math.abs(hrpPos.Y - headPos.Y) * 2
+                                local width = height / 1.5
+                                local boxPos = Vector2.new(hrpPos.X - width/2, hrpPos.Y - height/2)
+
+                                esp.box.Size = Vector2.new(width, height)
+                                esp.box.Position = boxPos
+                                esp.box.Color = Color3.fromRGB(255, 0, 0)
+                                esp.box.Visible = settings.esp
+
+                                local hpPercent = math.clamp(char.Humanoid.Health / char.Humanoid.MaxHealth, 0, 1)
+                                local barHeight = height * hpPercent
+
+                                esp.health.From = Vector2.new(boxPos.X - 5, boxPos.Y + height)
+                                esp.health.To = Vector2.new(boxPos.X - 5, boxPos.Y + height - barHeight)
+                                esp.health.Color = Color3.fromRGB(255 - (hpPercent * 255), hpPercent * 255, 0)
+                                esp.health.Visible = settings.esp
+                            else
+                                esp.box.Visible = false
+                                esp.health.Visible = false
+                            end
+                        else
+                            esp.box.Visible = false
+                            esp.health.Visible = false
+                        end
+                    else
+                        esp.box.Visible = false
+                        esp.health.Visible = false
+                    end
+                end
+            end)
+            
+            table.insert(espConnections, renderConn)
+            
+        else
+            -- ESP Disabled - Clean up
+            for _, conn in ipairs(espConnections) do
+                conn:Disconnect()
+            end
+            espConnections = {}
+            
+            for player, esp in pairs(espObjects) do
+                if esp.box then esp.box:Remove() end
+                if esp.health then esp.health:Remove() end
+            end
+            espObjects = {}
+        end
+   end,
+})
+
+-- Store tracer objects and connections
+local tracerObjects = {}
+local tracerConnections = {}
+
+local Toggle2 = Tab:CreateToggle({
+   Name = "Tracers",
+   CurrentValue = false,
+   Flag = "TracersToggle",
+   Callback = function(Value)
+        if Value then
+            -- Tracers Enabled
+            local Players = game:GetService("Players")
+            local RunService = game:GetService("RunService")
+            local LocalPlayer = Players.LocalPlayer
+            local Camera = workspace.CurrentCamera
+
+            -- Settings
+            local settings = {
+                tracers = true,
+                teamCheck = true
+            }
+
+            -- Create tracer for a player
+            local function createPlayerTracer(player)
+                if tracerObjects[player] then return end
+                tracerObjects[player] = Drawing.new("Line")
+                tracerObjects[player].Thickness = 1
+            end
+
+            -- Remove tracers
+            local function removePlayerTracer(player)
+                if tracerObjects[player] then
+                    tracerObjects[player]:Remove()
+                    tracerObjects[player] = nil
+                end
+            end
+
+            -- Setup for existing and future players
+            for _, p in ipairs(Players:GetPlayers()) do
+                if p ~= LocalPlayer then
+                    createPlayerTracer(p)
+                end
+            end
+            
+            local playerAddedConn = Players.PlayerAdded:Connect(createPlayerTracer)
+            local playerRemovingConn = Players.PlayerRemoving:Connect(removePlayerTracer)
+            
+            table.insert(tracerConnections, playerAddedConn)
+            table.insert(tracerConnections, playerRemovingConn)
+
+            -- Main Render Loop
+            local renderConn = RunService.RenderStepped:Connect(function()
+                for player, line in pairs(tracerObjects) do
+                    local char = player.Character
+                    if player ~= LocalPlayer and char and char:FindFirstChild("HumanoidRootPart") then
+                        if not settings.teamCheck or player.Team ~= LocalPlayer.Team then
+                            local pos, onScreen = Camera:WorldToViewportPoint(char.HumanoidRootPart.Position)
+                            if onScreen and settings.tracers then
+                                line.From = Vector2.new(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y)
+                                line.To = Vector2.new(pos.X, pos.Y)
+                                line.Color = Color3.fromRGB(255, 0, 0)
+                                line.Visible = true
+                            else
+                                line.Visible = false
+                            end
+                        else
+                            line.Visible = false
+                        end
+                        else
+                        line.Visible = false
+                    end
+                end
+            end)
+            
+            table.insert(tracerConnections, renderConn)
+            
+        else
+            -- Tracers Disabled - Clean up
+            for _, conn in ipairs(tracerConnections) do
+                conn:Disconnect()
+            end
+            tracerConnections = {}
+            
+            for player, line in pairs(tracerObjects) do
+                if line then line:Remove() end
+            end
+            tracerObjects = {}
+        end
+   end,
+})
+
+-- Store aimbot objects and connections
+local aimbotConnections = {}
+local FOVring = nil
+
+local Toggle3 = Tab:CreateToggle({
+   Name = "Aimbot",
+   CurrentValue = false,
+   Flag = "AimbotToggle",
+   Callback = function(Value)
+        if Value then
+            -- Aimbot Enabled
+            local Players = game:GetService("Players")
+            local RunService = game:GetService("RunService")
+            local UserInputService = game:GetService("UserInputService")
+            local LocalPlayer = Players.LocalPlayer
+            local Camera = workspace.CurrentCamera
+
+            -- Settings
+            local settings = {
+                aimbot = true,
+                fov = 150,
+                teamCheck = true
+            }
+
+            -- Drawing FOV Circle
+            FOVring = Drawing.new("Circle")
+            FOVring.Thickness = 1.5
+            FOVring.Radius = settings.fov
+            FOVring.Transparency = 1
+            FOVring.Color = Color3.fromRGB(255,128,128)
+            FOVring.Filled = false
+            FOVring.Visible = true
+            FOVring.Position = Camera.ViewportSize / 2
+
+            -- Targeting function
+            local function getClosestTarget()
+                local mouse = UserInputService:GetMouseLocation()
+                local closest, bestDist = nil, settings.fov
+                for _, player in pairs(Players:GetPlayers()) do
+                    if player ~= LocalPlayer and player.Character and player.Character:FindFirstChild("Head") then
+                        if not settings.teamCheck or player.Team ~= LocalPlayer.Team then
+                            local pos, onScreen = Camera:WorldToViewportPoint(player.Character.Head.Position)
+                            if onScreen then
+                                local dist = (mouse - Vector2.new(pos.X, pos.Y)).Magnitude
+                                if dist < bestDist then
+                                    bestDist = dist
+                                    closest = player
+                                end
+                            end
+                        end
+                    end
+                end
+                return closest
+            end
+
+            -- Main Render Loop
+            local renderConn = RunService.RenderStepped:Connect(function()
+                FOVring.Position = Camera.ViewportSize / 2
+                FOVring.Visible = settings.aimbot
+
+                -- Aimbot
+                if settings.aimbot and UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton2) then
+                    local target = getClosestTarget()
+                    if target and target.Character and target.Character:FindFirstChild("Head") then
+                        Camera.CFrame = CFrame.new(Camera.CFrame.Position, target.Character.Head.Position)
+                    end
+                end
+            end)
+            
+            table.insert(aimbotConnections, renderConn)
+            
+        else
+            -- Aimbot Disabled - Clean up
+            for _, conn in ipairs(aimbotConnections) do
+                conn:Disconnect()
+            end
+            aimbotConnections = {}
+            
+            if FOVring then
+                FOVring:Remove()
+                FOVring = nil
+            end
+        end
+   end,
+})
+
+
+
+
+local MovementTab = Window:CreateTab("Movement", 4483362458)
+
+-- Keybind Selection
+MovementTab:CreateDropdown({
+    Name = "Fly Keybind",
+    Options = availableKeys,
+    CurrentOption = flyKeybind,
+    Callback = function(option)
+        flyKeybind = option
+        setupKeybinds()
+    end
+})
+
+MovementTab:CreateDropdown({
+    Name = "Noclip Keybind",
+    Options = availableKeys,
+    CurrentOption = noclipKeybind,
+    Callback = function(option)
+        noclipKeybind = option
+        setupKeybinds()
+    end
+})
+
+MovementTab:CreateDropdown({
+    Name = "Walkspeed Keybind",
+    Options = availableKeys,
+    CurrentOption = walkspeedKeybind,
+    Callback = function(option)
+        walkspeedKeybind = option
+        setupKeybinds()
+    end
+})
+
+MovementTab:CreateSlider({
+    Name = "Fly Speed",
+    Range = {10, 200},
+    Increment = 5,
+    Suffix = "Speed",
+    CurrentValue = flySpeed,
+    Callback = function(value)
+        flySpeed = value
+    end
+})
+
+MovementTab:CreateSlider({
+    Name = "Walkspeed Value",
+    Range = {0, 100},
+    Increment = 1,
+    Suffix = "Speed",
+    CurrentValue = walkspeedValue,
+    Callback = function(value)
+        walkspeedValue = value
+        if walkspeedEnabled then
+            enableWalkspeed() -- Re-apply with new value
+        end
+    end
+})
+
+-- Setup initial keybinds
+setupKeybinds()
+
+-- Load UI
+Rayfield:LoadConfiguration()
