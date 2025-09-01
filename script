@@ -24,17 +24,27 @@ local walkspeedKeybind = "G"
 local walkspeedValue = 16
 local walkspeedConnection
 
--- Available keys for dropdown
-local availableKeys = {
-    "Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P",
-    "A", "S", "D", "F", "G", "H", "J", "K", "L",
-    "Z", "X", "C", "V", "B", "N", "M",
-    "LeftControl", "LeftShift", "Space", "CapsLock",
-    "One", "Two", "Three", "Four", "Five",
-    "Six", "Seven", "Eight", "Nine", "Zero"
-}
+-- Keybind Variables
+local settingKeybind = false
+local currentKeybindSetting = ""
 
--- Fly Functions
+-- Store references to keybind buttons
+local FlyKeybindButton, NoclipKeybindButton, WalkspeedKeybindButton
+
+-- Function to update all keybind button texts
+local function updateKeybindButtons()
+    if FlyKeybindButton then
+        FlyKeybindButton:Set("Set Fly Keybind (Current: " .. flyKeybind .. ")")
+    end
+    if NoclipKeybindButton then
+        NoclipKeybindButton:Set("Set Noclip Keybind (Current: " .. noclipKeybind .. ")")
+    end
+    if WalkspeedKeybindButton then
+        WalkspeedKeybindButton:Set("Set Walkspeed Keybind (Current: " .. walkspeedKeybind .. ")")
+    end
+end
+
+-- Fly Functions (FIXED SMOOTH MOVEMENT)
 local function enableFly()
     if flyEnabled then return end
     flyEnabled = true
@@ -56,24 +66,32 @@ local function enableFly()
     bodyGyro.CFrame = hrp.CFrame
     bodyGyro.Parent = hrp
 
-    -- Flight movement
-    flightConnection = RunService.RenderStepped:Connect(function()
+    -- FIXED: Smooth flight movement
+    flightConnection = RunService.Heartbeat:Connect(function()
         if not flyEnabled then return end
         
         local camCF = workspace.CurrentCamera.CFrame
         local dir = Vector3.zero
 
-        if UserInput:IsKeyDown(Enum.KeyCode.W) then dir += camCF.LookVector end
-        if UserInput:IsKeyDown(Enum.KeyCode.S) then dir -= camCF.LookVector end
-        if UserInput:IsKeyDown(Enum.KeyCode.A) then dir -= camCF.RightVector end
-        if UserInput:IsKeyDown(Enum.KeyCode.D) then dir += camCF.RightVector end
-        if UserInput:IsKeyDown(Enum.KeyCode.Space) then dir += Vector3.new(0, 1, 0) end
-        if UserInput:IsKeyDown(Enum.KeyCode.LeftShift) then dir -= Vector3.new(0, 1, 0) end
+        if UserInput:IsKeyDown(Enum.KeyCode.W) then dir = dir + camCF.LookVector end
+        if UserInput:IsKeyDown(Enum.KeyCode.S) then dir = dir - camCF.LookVector end
+        if UserInput:IsKeyDown(Enum.KeyCode.A) then dir = dir - camCF.RightVector end
+        if UserInput:IsKeyDown(Enum.KeyCode.D) then dir = dir + camCF.RightVector end
+        if UserInput:IsKeyDown(Enum.KeyCode.Space) then dir = dir + Vector3.new(0, 1, 0) end
+        if UserInput:IsKeyDown(Enum.KeyCode.LeftShift) then dir = dir - Vector3.new(0, 1, 0) end
 
+        -- Smooth movement with interpolation
         if dir.Magnitude > 0 then
-            bodyVelocity.Velocity = dir.Unit * flySpeed
+            local currentVelocity = bodyVelocity.Velocity
+            local targetVelocity = dir.Unit * flySpeed
+            local newVelocity = currentVelocity + (targetVelocity - currentVelocity) * 0.2
+            bodyVelocity.Velocity = newVelocity
         else
-            bodyVelocity.Velocity = Vector3.zero
+            -- Smooth stop
+            bodyVelocity.Velocity = bodyVelocity.Velocity * 0.8
+            if bodyVelocity.Velocity.Magnitude < 1 then
+                bodyVelocity.Velocity = Vector3.zero
+            end
         end
 
         bodyGyro.CFrame = CFrame.new(hrp.Position, hrp.Position + camCF.LookVector)
@@ -204,7 +222,7 @@ local function setupKeybinds()
     
     -- Setup fly keybind
     flyKeybindConnection = UserInput.InputBegan:Connect(function(input, processed)
-        if processed then return end
+        if processed or settingKeybind then return end
         if input.KeyCode == Enum.KeyCode[flyKeybind] then
             if flyEnabled then
                 disableFly()
@@ -216,7 +234,7 @@ local function setupKeybinds()
     
     -- Setup noclip keybind
     noclipKeybindConnection = UserInput.InputBegan:Connect(function(input, processed)
-        if processed then return end
+        if processed or settingKeybind then return end
         if input.KeyCode == Enum.KeyCode[noclipKeybind] then
             if noclipActive then
                 disableNoclip()
@@ -228,13 +246,56 @@ local function setupKeybinds()
     
     -- Setup walkspeed keybind
     walkspeedKeybindConnection = UserInput.InputBegan:Connect(function(input, processed)
-        if processed then return end
+        if processed or settingKeybind then return end
         if input.KeyCode == Enum.KeyCode[walkspeedKeybind] then
             if walkspeedEnabled then
                 disableWalkspeed()
             else
                 enableWalkspeed()
             end
+        end
+    end)
+end
+
+-- Keybind setting function
+local function setKeybind(keybindType)
+    settingKeybind = true
+    currentKeybindSetting = keybindType
+    
+    Rayfield:Notify({
+        Title = "Keybind Setup",
+        Content = "Press any key to set as " .. keybindType .. " keybind",
+        Duration = 5,
+    })
+    
+    local connection
+    connection = UserInput.InputBegan:Connect(function(input, processed)
+        if processed then return end
+        
+        if input.UserInputType == Enum.UserInputType.Keyboard then
+            local key = input.KeyCode.Name
+            
+            if keybindType == "Fly" then
+                flyKeybind = key
+            elseif keybindType == "Noclip" then
+                noclipKeybind = key
+            elseif keybindType == "Walkspeed" then
+                walkspeedKeybind = key
+            end
+            
+            Rayfield:Notify({
+                Title = "Keybind Set",
+                Content = keybindType .. " keybind set to: " .. key,
+                Duration = 3,
+            })
+            
+            settingKeybind = false
+            currentKeybindSetting = ""
+            connection:Disconnect()
+            setupKeybinds()
+            
+            -- Update all button texts
+            updateKeybindButtons()
         end
     end)
 end
@@ -261,7 +322,7 @@ local Window = Rayfield:CreateWindow({
    LoadingSubtitle = "by rxme",
    ShowText = "percc",
    Theme = "Dark Blue",
-   ToggleUIKeybind = "z",
+   ToggleUIKeybind = "Z",
    DisableRayfieldPrompts = false,
    DisableBuildWarnings = false,
    ConfigurationSaving = {
@@ -311,12 +372,6 @@ local Toggle = Tab:CreateToggle({
             local LocalPlayer = Players.LocalPlayer
             local Camera = workspace.CurrentCamera
 
-            -- Settings
-            local settings = {
-                esp = true,
-                teamCheck = true
-            }
-
             -- Create drawing objects for a player
             local function createPlayerESP(player)
                 if espObjects[player] then return end
@@ -358,31 +413,26 @@ local Toggle = Tab:CreateToggle({
                 for player, esp in pairs(espObjects) do
                     local char = player.Character
                     if player ~= LocalPlayer and char and char:FindFirstChild("HumanoidRootPart") and char:FindFirstChild("Head") and char:FindFirstChild("Humanoid") then
-                        if not settings.teamCheck or player.Team ~= LocalPlayer.Team then
-                            local headPos, onScreenHead = Camera:WorldToViewportPoint(char.Head.Position)
-                            local hrpPos, onScreenHRP = Camera:WorldToViewportPoint(char.HumanoidRootPart.Position)
+                        local headPos, onScreenHead = Camera:WorldToViewportPoint(char.Head.Position)
+                        local hrpPos, onScreenHRP = Camera:WorldToViewportPoint(char.HumanoidRootPart.Position)
 
-                            if onScreenHead or onScreenHRP then
-                                local height = math.abs(hrpPos.Y - headPos.Y) * 2
-                                local width = height / 1.5
-                                local boxPos = Vector2.new(hrpPos.X - width/2, hrpPos.Y - height/2)
+                        if onScreenHead or onScreenHRP then
+                            local height = math.abs(hrpPos.Y - headPos.Y) * 2
+                            local width = height / 1.5
+                            local boxPos = Vector2.new(hrpPos.X - width/2, hrpPos.Y - height/2)
 
-                                esp.box.Size = Vector2.new(width, height)
-                                esp.box.Position = boxPos
-                                esp.box.Color = Color3.fromRGB(255, 0, 0)
-                                esp.box.Visible = settings.esp
+                            esp.box.Size = Vector2.new(width, height)
+                            esp.box.Position = boxPos
+                            esp.box.Color = Color3.fromRGB(255, 0, 0)
+                            esp.box.Visible = true
 
-                                local hpPercent = math.clamp(char.Humanoid.Health / char.Humanoid.MaxHealth, 0, 1)
-                                local barHeight = height * hpPercent
+                            local hpPercent = math.clamp(char.Humanoid.Health / char.Humanoid.MaxHealth, 0, 1)
+                            local barHeight = height * hpPercent
 
-                                esp.health.From = Vector2.new(boxPos.X - 5, boxPos.Y + height)
-                                esp.health.To = Vector2.new(boxPos.X - 5, boxPos.Y + height - barHeight)
-                                esp.health.Color = Color3.fromRGB(255 - (hpPercent * 255), hpPercent * 255, 0)
-                                esp.health.Visible = settings.esp
-                            else
-                                esp.box.Visible = false
-                                esp.health.Visible = false
-                            end
+                            esp.health.From = Vector2.new(boxPos.X - 5, boxPos.Y + height)
+                            esp.health.To = Vector2.new(boxPos.X - 5, boxPos.Y + height - barHeight)
+                            esp.health.Color = Color3.fromRGB(255 - (hpPercent * 255), hpPercent * 255, 0)
+                            esp.health.Visible = true
                         else
                             esp.box.Visible = false
                             esp.health.Visible = false
@@ -422,17 +472,10 @@ local Toggle2 = Tab:CreateToggle({
    Flag = "TracersToggle",
    Callback = function(Value)
         if Value then
-            -- Tracers Enabled
             local Players = game:GetService("Players")
             local RunService = game:GetService("RunService")
             local LocalPlayer = Players.LocalPlayer
             local Camera = workspace.CurrentCamera
-
-            -- Settings
-            local settings = {
-                tracers = true,
-                teamCheck = true
-            }
 
             -- Create tracer for a player
             local function createPlayerTracer(player)
@@ -467,20 +510,16 @@ local Toggle2 = Tab:CreateToggle({
                 for player, line in pairs(tracerObjects) do
                     local char = player.Character
                     if player ~= LocalPlayer and char and char:FindFirstChild("HumanoidRootPart") then
-                        if not settings.teamCheck or player.Team ~= LocalPlayer.Team then
-                            local pos, onScreen = Camera:WorldToViewportPoint(char.HumanoidRootPart.Position)
-                            if onScreen and settings.tracers then
-                                line.From = Vector2.new(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y)
-                                line.To = Vector2.new(pos.X, pos.Y)
-                                line.Color = Color3.fromRGB(255, 0, 0)
-                                line.Visible = true
-                            else
-                                line.Visible = false
-                            end
+                        local pos, onScreen = Camera:WorldToViewportPoint(char.HumanoidRootPart.Position)
+                        if onScreen then
+                            line.From = Vector2.new(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y)
+                            line.To = Vector2.new(pos.X, pos.Y)
+                            line.Color = Color3.fromRGB(255, 0, 0)
+                            line.Visible = true
                         else
                             line.Visible = false
                         end
-                        else
+                    else
                         line.Visible = false
                     end
                 end
@@ -489,7 +528,6 @@ local Toggle2 = Tab:CreateToggle({
             table.insert(tracerConnections, renderConn)
             
         else
-            -- Tracers Disabled - Clean up
             for _, conn in ipairs(tracerConnections) do
                 conn:Disconnect()
             end
@@ -513,24 +551,16 @@ local Toggle3 = Tab:CreateToggle({
    Flag = "AimbotToggle",
    Callback = function(Value)
         if Value then
-            -- Aimbot Enabled
             local Players = game:GetService("Players")
             local RunService = game:GetService("RunService")
             local UserInputService = game:GetService("UserInputService")
             local LocalPlayer = Players.LocalPlayer
             local Camera = workspace.CurrentCamera
 
-            -- Settings
-            local settings = {
-                aimbot = true,
-                fov = 150,
-                teamCheck = true
-            }
-
             -- Drawing FOV Circle
             FOVring = Drawing.new("Circle")
             FOVring.Thickness = 1.5
-            FOVring.Radius = settings.fov
+            FOVring.Radius = 150
             FOVring.Transparency = 1
             FOVring.Color = Color3.fromRGB(255,128,128)
             FOVring.Filled = false
@@ -540,17 +570,15 @@ local Toggle3 = Tab:CreateToggle({
             -- Targeting function
             local function getClosestTarget()
                 local mouse = UserInputService:GetMouseLocation()
-                local closest, bestDist = nil, settings.fov
+                local closest, bestDist = nil, 150
                 for _, player in pairs(Players:GetPlayers()) do
                     if player ~= LocalPlayer and player.Character and player.Character:FindFirstChild("Head") then
-                        if not settings.teamCheck or player.Team ~= LocalPlayer.Team then
-                            local pos, onScreen = Camera:WorldToViewportPoint(player.Character.Head.Position)
-                            if onScreen then
-                                local dist = (mouse - Vector2.new(pos.X, pos.Y)).Magnitude
-                                if dist < bestDist then
-                                    bestDist = dist
-                                    closest = player
-                                end
+                        local pos, onScreen = Camera:WorldToViewportPoint(player.Character.Head.Position)
+                        if onScreen then
+                            local dist = (mouse - Vector2.new(pos.X, pos.Y)).Magnitude
+                            if dist < bestDist then
+                                bestDist = dist
+                                closest = player
                             end
                         end
                     end
@@ -561,10 +589,9 @@ local Toggle3 = Tab:CreateToggle({
             -- Main Render Loop
             local renderConn = RunService.RenderStepped:Connect(function()
                 FOVring.Position = Camera.ViewportSize / 2
-                FOVring.Visible = settings.aimbot
 
                 -- Aimbot
-                if settings.aimbot and UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton2) then
+                if UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton2) then
                     local target = getClosestTarget()
                     if target and target.Character and target.Character:FindFirstChild("Head") then
                         Camera.CFrame = CFrame.new(Camera.CFrame.Position, target.Character.Head.Position)
@@ -575,7 +602,6 @@ local Toggle3 = Tab:CreateToggle({
             table.insert(aimbotConnections, renderConn)
             
         else
-            -- Aimbot Disabled - Clean up
             for _, conn in ipairs(aimbotConnections) do
                 conn:Disconnect()
             end
@@ -589,40 +615,28 @@ local Toggle3 = Tab:CreateToggle({
    end,
 })
 
-
-
-
 local MovementTab = Window:CreateTab("Movement", 4483362458)
 
--- Keybind Selection
-MovementTab:CreateDropdown({
-    Name = "Fly Keybind",
-    Options = availableKeys,
-    CurrentOption = flyKeybind,
-    Callback = function(option)
-        flyKeybind = option
-        setupKeybinds()
-    end
+-- Manual Keybind Buttons
+FlyKeybindButton = MovementTab:CreateButton({
+   Name = "Set Fly Keybind (Current: " .. flyKeybind .. ")",
+   Callback = function()
+        setKeybind("Fly")
+   end,
 })
 
-MovementTab:CreateDropdown({
-    Name = "Noclip Keybind",
-    Options = availableKeys,
-    CurrentOption = noclipKeybind,
-    Callback = function(option)
-        noclipKeybind = option
-        setupKeybinds()
-    end
+NoclipKeybindButton = MovementTab:CreateButton({
+   Name = "Set Noclip Keybind (Current: " .. noclipKeybind .. ")",
+   Callback = function()
+        setKeybind("Noclip")
+   end,
 })
 
-MovementTab:CreateDropdown({
-    Name = "Walkspeed Keybind",
-    Options = availableKeys,
-    CurrentOption = walkspeedKeybind,
-    Callback = function(option)
-        walkspeedKeybind = option
-        setupKeybinds()
-    end
+WalkspeedKeybindButton = MovementTab:CreateButton({
+   Name = "Set Walkspeed Keybind (Current: " .. walkspeedKeybind .. ")",
+   Callback = function()
+        setKeybind("Walkspeed")
+   end,
 })
 
 MovementTab:CreateSlider({
@@ -645,7 +659,7 @@ MovementTab:CreateSlider({
     Callback = function(value)
         walkspeedValue = value
         if walkspeedEnabled then
-            enableWalkspeed() -- Re-apply with new value
+            enableWalkspeed()
         end
     end
 })
